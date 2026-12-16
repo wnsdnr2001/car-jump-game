@@ -84,6 +84,7 @@ export class Fx {
     for (const [r, w, al] of [[120, 5, .35], [168, 8, .5], [206, 14, .75], [232, 7, .5]]) for (let i = 0; i < 70; i++) { const a = rnd(0, 6.283); x.strokeStyle = `rgba(255,255,255,${al * rnd(.15, .8)})`; x.lineWidth = w * rnd(.3, 1); x.beginPath(); x.arc(256, 256, r + rnd(-w, w), a, a + rnd(.08, .5)); x.stroke(); }
     this.wave = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, fog: false })); this.wave.renderOrder = 3; this.wave.visible = false; this.waveT = 1; scene.add(this.wave);
   }
+  clear() { this.smoke.life.fill(0); this.spark.life.fill(0); for (const b of this.list) b.life = 0; this.trail.clear(); }
   resize(h, fov) { const s = h / (2 * Math.tan(fov * Math.PI / 360)); this.smoke.mat.uniforms.scale.value = this.spark.mat.uniforms.scale.value = s; }
   bit(x, y, z, vx, vy, vz, sx, sy, sz, color, life, g = 16, d = 0) { // 조각 하나. g: 무게, d: 공기에 걸리는 정도
     const j = this.k = (this.k + 1) % N, b = this.list[j]; Object.assign(b, { life, g, d }); b.p.set(x, y, z); b.v.set(vx, vy, vz); b.w.set(rnd(-14, 14), rnd(-14, 14), rnd(-14, 14)); b.s.set(sx, sy, sz); this.bits.setColorAt(j, color); this.bits.instanceColor.needsUpdate = true;

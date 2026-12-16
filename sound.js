@@ -62,6 +62,11 @@ export const sfx = {
   splash: () => { noise(1.3, .95, { f1: 5200, f2: 260 }); noise(.5, .6, { type: 'bandpass', f1: 900, f2: 260, q: .8, at: .05 }); tone(140, 46, .5, { vol: .6 }); for (let i = 0; i < 9; i++) tone(500 + Math.random() * 700, 1100 + Math.random() * 500, .07, { vol: .05, at: .3 + Math.random() * .8 }); },
   duck: () => { tone(720, 1250, .09, { type: 'sawtooth', vol: .16 }); tone(1250, 620, .2, { type: 'sawtooth', vol: .16, at: .09 }); tone(1400, 900, .24, { type: 'triangle', vol: .2, at: .05 }); }, // 꽥
   boing: () => { tone(180, 420, .12, { vol: .5 }); tone(420, 200, .22, { vol: .3, at: .12 }); },
+  zap: () => { for (let i = 0; i < 5; i++) tone(1600 + Math.random() * 1400, 200, .06, { type: 'sawtooth', vol: .12, at: i * .04 }); noise(.25, .5, { type: 'highpass', f1: 2500, f2: 5000 }); }, // 드론: 지지직
+  ufo: () => { tone(300, 1500, .5, { type: 'triangle', vol: .3 }); tone(1500, 90, 1.1, { type: 'sawtooth', vol: .16, at: .3 }); notes([1047, 1319, 1568, 2093, 2637], .05, { type: 'square', vol: .07, at: .1 }); },
+  ring: () => { notes([1047, 1319, 1568, 2093], .045, { type: 'triangle', vol: .26 }); noise(.7, .4, { type: 'bandpass', f1: 600, f2: 4200, q: .8 }); }, // 슝
+  warp: () => { noise(1.5, .6, { type: 'bandpass', f1: 350, f2: 2600, q: .6 }); notes([523, 659, 784, 1047, 1319, 1568, 2093], .09, { type: 'sine', vol: .16, at: .25 }); }, // 새로운 곳으로
+  clap: () => { for (let i = 0; i < 26; i++) noise(.05, .3, { type: 'bandpass', f1: 1500 + Math.random() * 900, f2: 1100, q: 1.5, at: Math.random() * 1.8 }); }, // 짝짝짝
   no: () => tone(240, 170, 0.16, { type: 'triangle', vol: 0.2 }),
   count: () => tone(1200, 1200, 0.03, { type: 'square', vol: 0.03 }),
   win: () => notes([523, 659, 784, 1047, 784, 1047, 1319], 0.12, { type: 'triangle', vol: 0.28 }),

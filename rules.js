@@ -59,20 +59,37 @@ export const UPGRADES = {
 export const upgradePrice = (kind, level) => UPGRADES[kind].price[level]; // 다 샀으면 undefined
 export const topSpeed = (cls, engine) => (KMH[cls] + 20 * engine) / 3.6; // m/s
 export const hitPay = bumper => 8 + bumper;
-export const payout = ({ dist = 0, hits = 0, coins = 0, pile = 0 }, bumper = 0) => Math.floor(dist / 4) + hits * hitPay(bumper) + coins * 5 + pile;
+export const payout = ({ dist = 0, hits = 0, coins = 0, pile = 0 }, bumper = 0) => Math.floor(dist / 8) + hits * hitPay(bumper) + coins * 5 + pile;
 
 // ── 날기 ── 화면과 시험이 같은 계산을 쓴다. 무엇에 부딪혀도 앞으로 가는 속도(vd)는 줄지 않는다
-export const FLY = { g: 9.8, angle: 32 * Math.PI / 180, top: 40, clouds: 3, rockets: 2, charge: { n: 3, f: 2, s: 3 } }; // 빠른 차는 로켓이 빨리 찬다
-export const takeoff = (v, wing = 0) => ({ d: 0, y: FLY.top, vd: v * Math.cos(FLY.angle), vy: v * Math.sin(FLY.angle), v, wing, t: 0, top: FLY.top, clouds: 0, charge: 0, rockets: 0 });
+// 구름은 놓칠 때까지 계속 나온다. 밟은 수에 따라: easy 전에는 셋씩, 그다음은 하나씩, far 부터는 로켓을 써야 닿는 곳에
+export const FLY = { g: 9.8, angle: 32 * Math.PI / 180, top: 40, easy: 4, far: 9, charge: { n: 3, f: 2, s: 3 } }; // 빠른 차는 로켓이 빨리 찬다
+export const takeoff = (v, wing = 0) => ({ d: 0, y: FLY.top, vd: v * Math.cos(FLY.angle), vy: v * Math.sin(FLY.angle), v, wing, t: 0, top: FLY.top, clouds: 0, charge: 0, rockets: 0, fuel: true }); // fuel: 구름과 구름 사이에 로켓 한 번
+export const level = s => s.clouds < FLY.easy ? 0 : s.clouds < FLY.far ? 1 : 2;
 export function flightStep(s, dt) { // 아직 하늘이면 true
   s.vy -= FLY.g * (s.vy < 0 ? 1 - .06 * s.wing : 1) * dt; s.d += s.vd * dt; s.y += s.vy * dt; s.t += dt; s.top = Math.max(s.top, s.y); return s.y > 0;
 }
 export const firstRocket = s => { s.vd *= 1.2; s.vy *= s.vy > 0 ? 1.1 : 1; }; // 길 끝에서 쓰는 로켓
-export function skyHit(s, cls) { s.charge = Math.min(1, s.charge + 1 / FLY.charge[cls]); if (s.charge > .99) s.charge = 1; }
-export const rocketReady = s => s.charge === 1 && s.rockets < FLY.rockets;
-export function fireRocket(s) { if (!rocketReady(s)) return false; s.rockets++; s.charge = 0; s.vy = Math.max(s.vy + 6, 9 + s.v * .1); s.vd *= 1.08; s.top = s.y; return true; }
-export function bounce(s) { if (s.clouds >= FLY.clouds) return false; s.clouds++; s.vy = Math.max(s.vy, 12 + s.v * .1); s.top = s.y; return true; }
+export function skyHit(s, cls, full) { s.charge = full ? 1 : Math.min(1, s.charge + 1 / FLY.charge[cls]); if (s.charge > .99) s.charge = 1; }
+const lift = s => { s.vy = Math.max(s.vy + 6, 10 + s.v * .06); s.top = s.y; }, faster = (s, k) => { s.vd = Math.max(s.vd, Math.min(s.v * 1.5, s.vd + s.v * k)); };
+export const rocketReady = s => s.charge === 1 && s.fuel;
+export function fireRocket(s) { if (!rocketReady(s)) return false; s.rockets++; s.charge = 0; s.fuel = false; lift(s); faster(s, .05); return true; }
+export function bounce(s) { s.clouds++; s.fuel = true; s.vy = Math.max(s.vy, 14 + s.v * .06); s.top = s.y; if (level(s)) faster(s, .015); }
+export function ringBoost(s) { faster(s, .03); s.vy += 2.5; } // 별 고리
 export function path(s, dt = 1 / 20) { const q = { ...s }, out = [{ ...q }]; while (flightStep(q, dt) && out.length < 1500) out.push({ ...q }); out.push({ ...q }); return out; } // 앞으로 날아갈 길
+// 다음 구름 자리: 내려오는 길목. far 부터는 로켓을 한 번 쓴 길 위라서 그냥 가면 못 미친다. 놓을 곳이 없으면 null
+export function cloudSpot(s, dt = 1 / 20) {
+  const q = { ...s }; let top = s.y, fired = level(s) < 2 || !s.fuel;
+  for (let i = 0; i < 1500; i++) {
+    if (!flightStep(q, dt)) return null; top = Math.max(top, q.y);
+    if (!fired) { if (q.vy < -5 && q.t > s.t + 1) { fired = true; lift(q); faster(q, .05); top = q.y; } continue; }
+    if (q.vy < -6 && q.t > s.t + 1.3 && q.y < top * .68) return q.y > 13 ? { d: q.d, y: q.y, t: q.t - s.t, rocket: level(s) === 2 && s.fuel } : null;
+  }
+  return null;
+}
+// 장소가 바뀌는 거리(m)
+const PLACES = [1000, 2600, 4800, 7300, 10000];
+export const placeEnd = i => PLACES[i] ?? 10000 + 2700 * (i - 4);
 
 export const newSave = () => ({ money: 0, owned: [FIRST], selected: FIRST, map: FIRST_MAP, engine: 0, wing: 0, bumper: 0, tops: {}, runs: 0, sound: true, paint: {}, wheel: {} }); // paint·wheel: 차 파일 → COLORS 번호, tops: 맵마다 기록 셋
 // 저장 값이 깨져 있어도 안전한 값으로 시작한다

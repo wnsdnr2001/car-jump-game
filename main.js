@@ -32,6 +32,8 @@ const show = id => { for (const s of ['garage', 'drive', 'result']) $(s).hidden 
 
 // ── 차고 ──
 const look = file => [COLORS[save.paint[file]], COLORS[save.wheel[file]]]; // 고른 색. 안 골랐으면 undefined = 원래 색
+// 아빠와 대결: 번갈아 세 번씩. n: 지금까지 난 횟수, best: 제일 멀리 간 거리, car: 각자 고른 차
+const WHO = ['👦', '👨'], TURNS = 3; let duel = null;
 let at = Math.max(0, LIST.findIndex(c => c.file === save.selected)), mode = 'garage', run = null;
 function refresh() {
   const c = LIST[at], own = save.owned.includes(c.file), can = !own && save.money >= c.price;
@@ -46,6 +48,8 @@ function refresh() {
   }
   $('sound').textContent = save.sound ? '🔊' : '🔇';
   for (const k of ['paint', 'wheel']) { $(k).style.visibility = own ? '' : 'hidden'; [...$(k).children].forEach((b, i) => b.classList.toggle('on', i > 0 && save[k][c.file] === i - 1)); }
+  $('garage').classList.toggle('duel', !!duel); $('vs').innerHTML = duel ? '✕' : '👦👨<small>대결</small>'; $('score').hidden = !duel;
+  if (duel) $('score').innerHTML = WHO.map((w, i) => `<div class="${i ? 'b' : ''} ${i === duel.n % 2 ? 'on' : ''}"><b>${w}</b><span>${duel.best[i] ? num(duel.best[i]) + ' m' : '-'}<i>${'●'.repeat(Math.ceil((duel.n - i) / 2))}${'○'.repeat(TURNS - Math.ceil((duel.n - i) / 2))}</i></span></div>`).join('');
   $('maps').innerHTML = Object.keys(MAPS).length > 1 ? Object.entries(MAPS).map(([id, m]) => `<button data-map="${id}" class="${id === save.map ? 'on' : ''}" aria-label="${m.name}">${m.icon}</button>`).join('') : '';
 }
 for (const [k, icon] of [['paint', '🚗'], ['wheel', '🛞']]) { // 색 단추: 같은 색을 다시 누르면 원래 색
@@ -76,6 +80,7 @@ press('go', () => {
   else if (buyCar(save, c.file)) { store(); sfx.buy(); garage.hop(); confetti(40); refresh(); setTimeout(() => say('car_' + c.file), 500); }
   else { sfx.no(); const b = $('go'); b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); }
 });
+press('vs', () => { if (busy) return; duel = duel ? null : { n: 0, best: [0, 0], car: [save.selected, save.selected] }; sfx[duel ? 'win' : 'tap'](); if (duel) say('turn_kid'); garage.hop(); refresh(); });
 press('sound', () => { save.sound = !save.sound; snd.setSound(save.sound); store(); refresh(); });
 // 🏆 를 3초 길게 누르면 처음부터 다시 (아빠용)
 let hold = 0;
@@ -84,7 +89,9 @@ for (const e of ['pointerup', 'pointerleave', 'pointercancel']) $('trophy').addE
 press('askno', () => { $('ask').hidden = true; });
 press('askyes', () => { save = { ...newSave(), sound: save.sound, map: save.map }; store(); at = 0; $('ask').hidden = true; refresh(); garage.show(LIST[0].file, ...look(LIST[0].file)); });
 
-async function toGarage() { mode = 'garage'; garage.visible(true); post.u.speed.value = 0; show('garage'); at = LIST.findIndex(c => c.file === save.selected); refresh(); await garage.show(save.selected, ...look(save.selected)); }
+async function toGarage() {
+  if (world.map.id !== save.map) { busy = true; $('wipe').className = 'on'; await wait(180); await world.load(save.map).catch(e => { console.error(e); save.map = world.map.id; }); busy = false; $('wipe').className = ''; } // 멀리 날아 다른 곳까지 갔으면 출발한 곳으로
+  if (duel) save.selected = duel.car[duel.n % 2]; mode = 'garage'; garage.visible(true); post.u.speed.value = 0; show('garage'); at = LIST.findIndex(c => c.file === save.selected); refresh(); await garage.show(save.selected, ...look(save.selected)); }
 
 // ── 한 판 ──
 const pop = (cls, html, ms) => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; $('drive').append(d); setTimeout(() => d.remove(), ms); return d; };
@@ -99,18 +106,22 @@ const hud = {
   tick(r) {
     const fly = r.phase !== 'ready' && r.phase !== 'road', b = r.button; $('far').hidden = !fly; $('dist').textContent = num(r.dist); $('earn').textContent = num(payout(r.result(), save.bumper)); $('hits').textContent = r.hits;
     $('speed').textContent = Math.round(r.v * 3.6); $('speedbox').hidden = fly; $('rocket').style.setProperty('--f', Math.round(b.fill * 100) + '%'); $('rocket').className = b.gone ? 'gone' : b.on ? 'on' : '';
+    const g = r.guide; $('guide').hidden = !g; if (g) { $('guide').className = g.side < 0 ? 'left' : 'right'; const h = g.side < 0 ? '<i>◀</i>☁️' : '☁️<i>▶</i>'; if (g.h !== h) { $('guide').innerHTML = g.h = h; } }
     $('hand').className = !save.runs ? (r.phase === 'road' ? (b.on ? 'tap' : 'slide') : b.on ? 'tap' : '') : ''; post.u.speed.value = r.speedFx;
   },
   bang([x, y], text, kind) {
-    const d = pop('bang ' + (kind || ''), `${kind === 'cloud' ? '통!' : kind === 'splash' ? '풍덩!' : kind === 'mud' ? '철퍽!!' : kind === 'big' ? '쾅!!!' : '쾅!'}${text ? `<small>🪙${text}</small>` : ''}`, ['big', 'splash', 'mud'].includes(kind) ? 1700 : 850);
+    const d = pop('bang ' + (kind || ''), `${kind === 'cloud' ? '통!' : kind === 'splash' ? '풍덩!' : kind === 'mud' ? '철퍽!!' : kind === 'ring' ? '슝!' : kind === 'ufo' ? '콰광!' : kind === 'big' ? '쾅!!!' : '쾅!'}${text ? `<small>🪙${text}</small>` : ''}`, ['big', 'splash', 'mud'].includes(kind) ? 1700 : 850);
     d.style.left = Math.max(90, Math.min(innerWidth - 90, x)) + 'px'; d.style.top = Math.max(200, Math.min(innerHeight * .6, y)) + 'px';
   },
   fly() { replay($('flash'), 'go'); pop('zoom', '날아라!', 1200); },
+  place(m) { pop('place', `<b>${m.icon}</b>${m.name}!`, 2400); },
+  level() { document.querySelectorAll('.zoom').forEach(d => d.remove()); pop('zoom', run.s.clouds < 6 ? '구름 하나!' : '로켓으로!', 1400); },
+  veil() { replay($('veil'), 'go'); },
   boost() { document.querySelectorAll('.zoom').forEach(d => d.remove()); pop('zoom', '부와아앙!', 1200); replay($('flash'), 'go rainbow'); },
   mud() { // 화면에 진흙이 튄다
     for (let i = 0; i < 12; i++) setTimeout(() => { const s = 70 + Math.random() * 190, d = pop('splat', '', 3400); d.style.cssText = `left:${Math.random() * 100}%;top:${Math.random() * 82}%;width:${s}px;height:${s}px;margin:${-s / 2}px;rotate:${Math.random() * 360}deg;background-image:url(${MUD[i % 4]})`; }, 60 + i * 28);
   },
-  passed(i) { pop('medal', ['🥇', '🥈', '🥉'][i], 1400); if (!i) confetti(30); },
+  passed(icon) { pop('medal', icon, 1400); if (icon !== '🥈' && icon !== '🥉') confetti(30); },
   stopped() { pop('stop', `${num(run.dist)} m`, 1700); },
   done() { finish(); },
 };
@@ -118,10 +129,12 @@ let busy = false;
 async function begin() {
   if (busy) return; busy = true; $('go').disabled = true;
   try {
-    const info = carOf(save.selected), [paint, rim] = look(info.file); for (const n of ['roll3', 'roll2', 'roll1']) snd.loadClip(n); snd.prepEngine(engineOf(info));
+    const info = carOf(save.selected), [paint, rim] = look(info.file); for (const n of ['roll3', 'roll2', 'roll1']) snd.loadClip(n); snd.prepEngine(engineOf(info)); for (const n of ['fly', 'rocket', 'boing', 'crash', 'onecloud', 'userocket', 'record']) snd.loadClip(n); if (duel) duel.car[duel.n % 2] = info.file;
     const others = LIST.filter(c => c !== info).sort(() => Math.random() - .5).slice(0, 6); // 땅에 세워 둘 차들
     const [car, ...parked] = await Promise.all([makeCar(info.file, { paint, rim }), ...others.map(c => Promise.race([makeCar(c.file, { lo: true, recolor: true }).catch(() => null), wait(1500)]))]); // 인터넷이 느려도 출발은 늦추지 않는다
-    garage.visible(false); run.start({ save, info, car, parked: parked.filter(Boolean), tops: save.tops[save.map] || [] });
+    garage.visible(false); run.start({ save, info, car, parked: parked.filter(Boolean), help: duel && duel.n % 2 ? 1 : 1.6, // 아이 차례에는 구름이 더 잘 끌어 준다
+      marks: duel ? WHO.map((icon, i) => ({ d: duel.best[i], icon, flag: run.pair[i] })).filter(m => m.d) : (save.tops[save.map] || []).map((d, i) => ({ d, icon: ['🥇', '🥈', '🥉'][i], flag: run.records[i] })) });
+    $('who').textContent = duel ? WHO[duel.n % 2] : '';
     mode = 'run'; show('drive'); hud.tick(run); run.update(0); post.compile(scene, camera); post.render(scene, camera); snd.engineOn(engineOf(info));
     for (const n of [3, 2, 1]) { $('count').textContent = n; replay($('count'), 'go'); sfx.tick(); say('roll' + n); await awake(800); }
     $('count').textContent = '출발!'; replay($('count'), 'go'); sfx.go(); run.go = true;
@@ -140,15 +153,26 @@ async function finish() {
     for (let k = 1; k <= 12; k++) { const v = Math.round(n * k / 12); el.querySelector('em').textContent = '+' + num(v); $('total').textContent = num(sum + v); if (n && k % 2) sfx.count(); await wait(28); }
     sum += n; await wait(90);
   }
+  if (place === 1 && !first) say('record');
   $('total').textContent = num(total); sfx.win(); confetti(place === 1 ? 60 : 26); if (place) { $('record').innerHTML = `${['🥇', '🥈', '🥉'][place - 1]} ${place === 1 && !first ? '새 기록!' : place + '등!'}`; $('record').hidden = false; } $('ok').disabled = false;
 }
-press('ok', () => { if (!$('ok').disabled) { run.clear(); toGarage(); } });
+press('ok', async () => {
+  if ($('ok').disabled) return; $('ok').disabled = true; const far = run.result().dist;
+  if (duel) { const i = duel.n++ % 2; duel.best[i] = Math.max(duel.best[i], far); }
+  const over = duel?.n === TURNS * 2; run.clear(); if (over) winner(); await toGarage(); if (duel && !over) say(duel.n % 2 ? 'turn_dad' : 'turn_kid');
+});
+function winner() { // 이긴 쪽은 트로피, 진 쪽도 박수와 돈
+  const [a, b] = duel.best, w = b > a ? 1 : 0, gap = Math.abs(a - b), el = $('win'); save.money += 150; store(); duel = null; say('youwin'); sfx.win(); setTimeout(sfx.clap, 900); confetti(90);
+  el.innerHTML = `<div class="w">${gap ? WHO[w] : '👦👨'}🏆</div><div class="t">${gap ? '이겼다!' : '똑같다!'}</div><div class="l">${WHO[0]} ${num(a)} m<br>${WHO[1]} ${num(b)} m<br>${gap ? WHO[1 - w] + ' 👏 잘했어!' : '👏👏👏'}<br>🪙 +150</div><button class="go" id="winok">▶</button>`; el.hidden = false;
+  press('winok', () => { el.hidden = true; refresh(); });
+}
 function confetti(n) { for (let i = 0; i < n; i++) { const c = document.createElement('div'); c.className = 'confetti'; c.style.cssText = `left:${Math.random() * 100}%;background:hsl(${Math.random() * 360} 90% 60%);animation-delay:${Math.random() * .5}s;animation-duration:${1.4 + Math.random()}s`; document.body.append(c); setTimeout(() => c.remove(), 3000); } }
 
 // 손가락: 닿은 쪽으로 차가 간다. 🚀 는 따로
-const steer = e => { if (run && mode === 'run' && e.target.id !== 'rocket') run.targetX = Math.max(-1, Math.min(1, (e.clientX / innerWidth - .5) * 2.6)); };
+const steer = e => { if (run && mode === 'run' && e.target.id !== 'rocket') { run.held = true; run.targetX = Math.max(-1, Math.min(1, (e.clientX / innerWidth - .5) * 2.6)); } };
 addEventListener('pointerdown', steer); addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || e.buttons) steer(e); });
 press('rocket', () => { if (run && mode === 'run') run.press(); });
+for (const k of ['pointerup', 'pointercancel']) addEventListener(k, e => { if (run && e.target.id !== 'rocket') run.held = false; }); // 손을 떼면 하늘에서는 똑바로 간다
 addEventListener('contextmenu', e => e.preventDefault());
 
 // ── 매 장면 ──
