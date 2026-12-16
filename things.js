@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { canvasTex } from './world.js';
+import { canvasTex, retry } from './world.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), ID = new THREE.Quaternion(), HIDE = new THREE.Matrix4().makeScale(0, 0, 0).setPosition(0, -90, 0);
 export class Pool {
@@ -18,7 +18,7 @@ const paint = (g, color) => { const c = new THREE.Color(color), n = g.attributes
 const merge = list => mergeGeometries(list.map(g => g.index ? g.toNonIndexed() : g)), lathe = (pts, n) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), n);
 const loader = new GLTFLoader();
 async function scan(name, w, h, d, turn = 0) { // 사진 스캔 물건: 가운데를 맞추고 원하는 크기(m)로
-  const g = await loader.loadAsync(`assets/props/${name}.glb`); let m; g.scene.updateMatrixWorld(true); g.scene.traverse(o => { if (o.isMesh) m ??= o; });
+  const g = await retry(() => loader.loadAsync(`assets/props/${name}.glb`)); let m; g.scene.updateMatrixWorld(true); g.scene.traverse(o => { if (o.isMesh) m ??= o; });
   const geo = m.geometry.clone().applyMatrix4(m.matrixWorld); if (turn) geo.rotateY(turn); geo.center(); const b = geo.boundingBox.getSize(new THREE.Vector3()); geo.scale(w / b.x, h / b.y, d / b.z); geo.computeVertexNormals(); m.material.envMapIntensity = 1.2; return [geo, m.material];
 }
 

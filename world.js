@@ -20,12 +20,14 @@ K.fog_pars_fragment = `#ifdef USE_FOG
 K.fog_fragment = '#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogAmount());\n#endif';
 
 const rnd = (a, b) => a + Math.random() * (b - a), sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const img = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); // 그림 풀기를 다른 일꾼에게 맡겨서 날다가 멈칫하지 않는다
+// 브라우저가 멀쩡한 그림도 가끔 못 풀거나 인터넷이 잠깐 끊긴다. 그때 첫 화면에서 멈추지 않게 세 번까지 다시 받는다
+export async function retry(job, n = 3) { for (;;) try { return await job(); } catch (e) { if (!n--) throw e; await new Promise(r => setTimeout(r, 250)); } }
+const get = (url, read) => retry(async () => { const r = await fetch(url); if (!r.ok) throw new Error(url); return read(r); }), buf = u => get(u, r => r.arrayBuffer()), json = u => get(u, r => r.json());
+const img = u => get(u, async r => createImageBitmap(await r.blob(), { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
 async function tex(url, { srgb = true, repeat, mips = true } = {}) {
-  const t = new THREE.Texture(await img.loadAsync(url)); t.flipY = false; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const t = new THREE.Texture(await img(url)); t.flipY = false; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; if (!mips) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; } t.needsUpdate = true; t.onUpdate = () => { t.onUpdate = null; t.image.close(); }; return t; // 올리고 나면 원본은 버린다
 }
-const get = async (url, kind) => { const r = await fetch(url); if (!r.ok) throw new Error(url); return r[kind](); }, buf = u => get(u, 'arrayBuffer'), json = u => get(u, 'json');
 let pmrem = null;
 async function envTex(renderer, url, rest) { // 반사용 작은 하늘(RGBE)
   const a = new Uint8Array(await buf(url)), n = 512 * 256, px = a.subarray(a.length - n * 4), d = new Uint16Array(n * 4), H = THREE.DataUtils.toHalfFloat, one = H(1);
