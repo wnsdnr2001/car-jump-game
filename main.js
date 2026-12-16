@@ -88,6 +88,13 @@ async function toGarage() { mode = 'garage'; garage.visible(true); post.u.speed.
 
 // ── 한 판 ──
 const pop = (cls, html, ms) => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; $('drive').append(d); setTimeout(() => d.remove(), ms); return d; };
+const MUD = [0, 1, 2, 3].map(() => { // 튄 진흙: 가운데 덩어리에서 굵은 줄기와 방울이 뻗는다
+  const c = document.createElement('canvas'), n = c.width = c.height = 240, x = c.getContext('2d'), r = (a, b) => a + Math.random() * (b - a), dot = (a, q, k, l = 1) => { x.beginPath(); x.ellipse(Math.cos(a) * q, Math.sin(a) * q, k * l, k, a, 0, 6.283); x.fill(); }; x.translate(n / 2, n / 2); x.lineCap = 'round';
+  for (let i = 0; i < 22; i++) dot(r(0, 6.283), r(8, 34), r(14, 25), r(1, 1.4));
+  for (let i = 0, a = 0; i < 12; i++) { a += r(.25, .8); const l = r(44, 92), w = r(5, 15); for (let k = 0; k < 14; k++) dot(a, 26 + (l - 26) * k / 13, w * (1 - .6 * Math.sin(k / 13 * 2.6)), 1.2); if (Math.random() < .6) dot(a + r(-.08, .08), l + r(10, 20), w * r(.25, .5), r(1.2, 2)); }
+  x.globalCompositeOperation = 'source-atop'; const g = x.createRadialGradient(-18, -22, 4, 0, 0, 110); g.addColorStop(0, '#7a4c26'); g.addColorStop(.5, '#573216'); g.addColorStop(1, '#432610'); x.fillStyle = g; x.fillRect(-n, -n, 2 * n, 2 * n);
+  for (let i = 0; i < 34; i++) { x.fillStyle = i % 3 ? `rgba(38,20,6,${r(.1, .28)})` : `rgba(222,180,132,${r(.08, .26)})`; dot(r(0, 6.283), r(0, 62), r(2, 8), r(1, 2.6)); } return c.toDataURL();
+});
 const hud = {
   tick(r) {
     const fly = r.phase !== 'ready' && r.phase !== 'road', b = r.button; $('far').hidden = !fly; $('dist').textContent = num(r.dist); $('earn').textContent = num(payout(r.result(), save.bumper)); $('hits').textContent = r.hits;
@@ -95,11 +102,14 @@ const hud = {
     $('hand').className = !save.runs ? (r.phase === 'road' ? (b.on ? 'tap' : 'slide') : b.on ? 'tap' : '') : ''; post.u.speed.value = r.speedFx;
   },
   bang([x, y], text, kind) {
-    const d = pop('bang ' + (kind || ''), `${kind === 'cloud' ? '통!' : kind === 'splash' ? '풍덩!' : kind === 'big' ? '쾅!!!' : '쾅!'}${text ? `<small>🪙${text}</small>` : ''}`, kind === 'big' || kind === 'splash' ? 1700 : 850);
+    const d = pop('bang ' + (kind || ''), `${kind === 'cloud' ? '통!' : kind === 'splash' ? '풍덩!' : kind === 'mud' ? '철퍽!!' : kind === 'big' ? '쾅!!!' : '쾅!'}${text ? `<small>🪙${text}</small>` : ''}`, ['big', 'splash', 'mud'].includes(kind) ? 1700 : 850);
     d.style.left = Math.max(90, Math.min(innerWidth - 90, x)) + 'px'; d.style.top = Math.max(200, Math.min(innerHeight * .6, y)) + 'px';
   },
   fly() { replay($('flash'), 'go'); pop('zoom', '날아라!', 1200); },
   boost() { document.querySelectorAll('.zoom').forEach(d => d.remove()); pop('zoom', '부와아앙!', 1200); replay($('flash'), 'go rainbow'); },
+  mud() { // 화면에 진흙이 튄다
+    for (let i = 0; i < 12; i++) setTimeout(() => { const s = 70 + Math.random() * 190, d = pop('splat', '', 3400); d.style.cssText = `left:${Math.random() * 100}%;top:${Math.random() * 82}%;width:${s}px;height:${s}px;margin:${-s / 2}px;rotate:${Math.random() * 360}deg;background-image:url(${MUD[i % 4]})`; }, 60 + i * 28);
+  },
   passed(i) { pop('medal', ['🥇', '🥈', '🥉'][i], 1400); if (!i) confetti(30); },
   stopped() { pop('stop', `${num(run.dist)} m`, 1700); },
   done() { finish(); },

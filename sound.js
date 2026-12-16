@@ -60,6 +60,8 @@ export const sfx = {
   flag: () => { noise(.12, .6, { f1: 2400, f2: 300 }); tone(210, 120, .16, { vol: .5 }); },
   pass: () => notes([784, 988, 1319], .08, { type: 'triangle', vol: .24 }),
   splash: () => { noise(1.3, .95, { f1: 5200, f2: 260 }); noise(.5, .6, { type: 'bandpass', f1: 900, f2: 260, q: .8, at: .05 }); tone(140, 46, .5, { vol: .6 }); for (let i = 0; i < 9; i++) tone(500 + Math.random() * 700, 1100 + Math.random() * 500, .07, { vol: .05, at: .3 + Math.random() * .8 }); },
+  duck: () => { tone(720, 1250, .09, { type: 'sawtooth', vol: .16 }); tone(1250, 620, .2, { type: 'sawtooth', vol: .16, at: .09 }); tone(1400, 900, .24, { type: 'triangle', vol: .2, at: .05 }); }, // 꽥
+  boing: () => { tone(180, 420, .12, { vol: .5 }); tone(420, 200, .22, { vol: .3, at: .12 }); },
   no: () => tone(240, 170, 0.16, { type: 'triangle', vol: 0.2 }),
   count: () => tone(1200, 1200, 0.03, { type: 'square', vol: 0.03 }),
   win: () => notes([523, 659, 784, 1047, 784, 1047, 1319], 0.12, { type: 'triangle', vol: 0.28 }),

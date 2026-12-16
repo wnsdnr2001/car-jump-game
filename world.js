@@ -2,6 +2,7 @@
 // 좌표: 길 끝 z=0, 차는 -z 로 난다. 땅 무늬와 격자는 가운데가 촘촘한 (s,t) 공간 — terrain.py 와 같은 식
 import * as THREE from 'three';
 import { MAPS } from './maps.js';
+import { buildCity } from './city.js';
 
 export const canvasTex = (w, h, draw, { repeat } = {}) => {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
@@ -58,7 +59,10 @@ void main(){ vUv=uv; vN=normal; vec3 transformedNormal=normalMatrix*normal; vec4
 #include <shadowmap_vertex>
 #include <fog_vertex>
 }`;
-const GROUND_F = `varying vec2 vUv; varying vec3 w; varying vec3 vN; uniform sampler2D map,mask,detail; uniform vec3 shade,tint;
+const GROUND_F = `varying vec2 vUv; varying vec3 w; varying vec3 vN; uniform sampler2D map,mask,detail,sky; uniform vec3 shade,tint,sun,gain,fogC; uniform float cut,range,wet,time;
+#ifdef CITY
+uniform sampler2D ave;
+#endif
 #include <common>
 #include <packing>
 #include <fog_pars_fragment>
@@ -68,7 +72,14 @@ const GROUND_F = `varying vec2 vUv; varying vec3 w; varying vec3 vN; uniform sam
 #include <shadowmask_pars_fragment>
 void main(){ vec3 c=texture2D(map,vUv).rgb*2.; vec4 m=texture2D(mask,vUv); float d=distance(w,cameraPosition), f=smoothstep(260.,25.,d), g=smoothstep(2600.,300.,d);
  float a=texture2D(detail,w.xz*.22).r, b=texture2D(detail,w.xz*.031).b; vec3 n=abs(vN); vec2 q=n.z>n.x?w.xy:w.zy; float r=texture2D(detail,q*.06).g, r2=texture2D(detail,q*.011).g;
- float soft=mix(1.,a*2.,f*.75)*mix(1.,b*2.,g*.8)*mix(1.,texture2D(detail,w.xz*.0093).b*2.,g*.6), hard=mix(1.,r*2.,f)*mix(1.,r2*2.,g*.8); c*=mix(soft,hard,m.r)*tint; c*=mix(shade,vec3(1.),getShadowMask()); gl_FragColor=vec4(c,1.);
+ float soft=mix(1.,a*2.,f*.75)*mix(1.,b*2.,g*.8)*mix(1.,texture2D(detail,w.xz*.0093).b*2.,g*.6), hard=mix(1.,r*2.,f)*mix(1.,r2*2.,g*.8); c*=mix(soft,hard,m.r)*tint;
+#ifdef CITY
+ if(abs(w.x)<44.){ vec3 A=texture2D(ave,vec2(w.x/88.+.5,-w.z/118.)).rgb; c*=A*5.*mix(1.,.8+.4*b,g); vec2 lp=vec2(abs(w.x)-30.,mod(w.z-740.+14.75,29.5)-14.75); c+=A*vec3(1.,.62,.28)*2.6*exp(-dot(lp,lp)*.013)*smoothstep(1500.,200.,d); }
+#endif
+ float sh=getShadowMask(); c*=mix(shade,vec3(1.),sh);
+ if(wet>0.){ float pd=smoothstep(.42,.58,m.b+(a-.5)*.5*(1.-f*.4)+(b-.5)*.5), gl=max(pd,m.g*.0+m.b*.35)*wet; vec3 v=normalize(w-cameraPosition); vec2 rp=sin(w.xz*vec2(1.7,2.3)+time*vec2(1.3,1.1))*.006+(vec2(a,b)-.5)*.5*(1.-pd); vec3 r=reflect(v,normalize(vec3(rp.x,1.,rp.y))); r.y=abs(r.y)+.01;
+  vec3 s=textureLod(sky,vec2(atan(r.z,r.x)*.15915494+.5,acos(clamp(r.y,0.,1.))*.31830989/cut),0.).rgb*range; float l=dot(s,vec3(.2126,.7152,.0722)); s=max(vec3(0.),mix(vec3(l),s,gain.y))*gain.x; float fr=.05+.95*pow(1.-max(-v.y,0.),4.); c=mix(c*mix(1.,.5,pd),s*mix(.55,1.,sh),clamp(fr*gl*1.15+.1*pd,0.,.9)); c+=vec3(1.,.9,.75)*pow(max(dot(r,sun),0.),180.)*2.5*gl*sh; }
+ gl_FragColor=vec4(c,1.);
 #include <fog_fragment>
 }`;
 const WATER_V = `varying vec3 w;
@@ -76,12 +87,12 @@ const WATER_V = `varying vec3 w;
 void main(){ w=position; vec4 mvPosition=viewMatrix*vec4(position,1.); gl_Position=projectionMatrix*mvPosition;
 #include <fog_vertex>
 }`;
-const WATER_F = `varying vec3 w; uniform sampler2D sky,nrm; uniform float time,big,cut,range; uniform vec3 sun,deep,fogC,gain;
+const WATER_F = `varying vec3 w; uniform sampler2D sky,nrm; uniform float time,big,cut,range,clear; uniform vec3 sun,deep,fogC,gain;
 #include <fog_pars_fragment>
 void main(){ float d=distance(w,cameraPosition); vec2 p=w.xz; vec3 a=texture2D(nrm,p*.041+vec2(time*.011,time*.019)).xyz-.5, b=texture2D(nrm,p*.113+vec2(-time*.024,time*.013)).xyz-.5, c=texture2D(nrm,p*.0061+vec2(time*.004,-time*.003)).xyz-.5;
  float k=mix(.5,.06,smoothstep(40.,1800.,d)); vec2 q=(a.xy+b.xy*.7)*k+c.xy*.16; vec3 n=normalize(vec3(-q.x,1.,-q.y)), v=normalize(w-cameraPosition), r=reflect(v,n); r.y=abs(r.y)+.01;
  vec3 s=textureLod(sky,vec2(atan(r.z,r.x)*.15915494+.5,acos(clamp(r.y,0.,1.))*.31830989/cut),0.).rgb*range; float l=dot(s,vec3(.2126,.7152,.0722)); s=max(vec3(0.),mix(vec3(l),s,gain.y))*gain.x; s=mix(s,fogC,smoothstep(.2,0.,r.y)*.6);
- float f=.03+.97*pow(1.-max(dot(-v,n),0.),5.); float foam=smoothstep(.62,.9,a.z+b.z+1.+c.z)*big*smoothstep(900.,60.,d)*.5; vec3 col=mix(deep*(1.+c.z*1.2),s,clamp(f,0.,.92))+vec3(1.,.9,.72)*pow(max(dot(r,sun),0.),420.)*9.+foam*.7; gl_FragColor=vec4(col,mix(.84,.97,f));
+ float f=.03+.97*pow(1.-max(dot(-v,n),0.),5.); float foam=smoothstep(.42,.72,a.z+b.z+c.z)*big*smoothstep(900.,60.,d)*.7; vec3 col=mix(deep*(1.+c.z*1.2),s,clamp(f,0.,.92))+vec3(1.,.9,.72)*pow(max(dot(r,sun),0.),420.)*9.+foam*.7; gl_FragColor=vec4(col,mix(clear,.97,max(f,foam)));
 #include <fog_fragment>
 }`;
 const TREE_V = `attribute vec4 a; attribute vec4 b; attribute float c; uniform float time; varying vec2 vUv; varying vec3 tone;
@@ -99,7 +110,7 @@ const GRASS_V = `attribute vec4 a; uniform vec3 c; uniform float time; uniform s
 vec2 guv(vec2 p){ float x=p.x/HX, s=x/.36; for(int i=0;i<4;i++) s-=(.36*s+.64*s*s*s-x)/(.36+1.92*s*s); return vec2(s*.5+.5,(ZN-p.y)/4600.); }
 #include <fog_pars_vertex>
 float ry(float z){ float d=clamp(HL-z,0.,HL); return z<0.?0.:HA-sqrt(HA*HA-d*d); }
-void main(){ vec2 q=c.xz+mod(a.xy-c.xz+46.,92.)-46.; float e=abs(q.x)-6.7; float y=q.y<0.?0.:ry(q.y)-.28-max(0.,abs(q.x)-8.2)*.74; y=max(y,-.05); float on=step(0.,e+step(q.y,-1.)*99.)*(1.-smoothstep(34.,46.,distance(q,c.xz))); float an=a.z*6.283; vec2 r=vec2(cos(an),sin(an)*.55); float s=a.w*on*(.62+.5*step(.9,fract(a.z*37.))); g=textureLod(ground,guv(q),1.).rgb*2.; float w=sin(time*2.1+q.x*.5+q.y*.35)*.13*position.y;
+void main(){ vec2 q=c.xz+mod(a.xy-c.xz+46.,92.)-46.; float e=abs(q.x)-6.7; float y=q.y<0.?0.:ry(q.y)-.28-max(0.,abs(q.x)-8.2)*.74; y=max(y,-.05); float on=step(0.,e+step(q.y,-1.)*FAR)*(1.-smoothstep(34.,46.,distance(q,c.xz))); float an=a.z*6.283; vec2 r=vec2(cos(an),sin(an)*.55); float s=a.w*on*(.62+.5*step(.9,fract(a.z*37.))); g=textureLod(ground,guv(q),1.).rgb*2.; float w=sin(time*2.1+q.x*.5+q.y*.35)*.13*position.y;
  vec3 p=vec3(q.x,y-.04,q.y)+vec3(r.x,0.,r.y)*position.x*s*1.7+vec3(w,position.y*s*.6,0.); vUv=vec2((uv.x+step(.5,fract(a.z*9.)))*.5,1.-uv.y); v=uv.y; vec4 mvPosition=viewMatrix*vec4(p,1.); gl_Position=projectionMatrix*mvPosition;
 #include <fog_vertex>
 }`;
@@ -136,6 +147,7 @@ export function buildWorld(renderer, scene = new THREE.Scene()) {
     const [info, sky, hb, skyT, ground, mask, clouds, detail, water, road, roadN, roadR, rockD, rockN, conD, conN] = await Promise.all([
       json(dir + 'map.json'), json(dir + 'sky.json'), buf(dir + 'height.bin'), tex(dir + 'sky.webp', { mips: false }), tex(dir + 'ground.webp'), tex(dir + 'mask.webp', { srgb: false }), tex(dir + 'clouds.webp'),
       shared('detail', D), shared('water', D), shared(cfg.road + '_d', R), shared(cfg.road + '_n', D), shared(cfg.road + '_r', D), shared('rock_d', R), shared('rock_n', D), shared('concrete_d', R), shared('concrete_n', D)]);
+    const [city, ave] = cfg.city ? await Promise.all([buf(dir + 'city.bin'), tex(dir + 'avenue.webp', R)]) : [];
     const [treesT, treesI, treesB, grass] = await Promise.all([cfg.trees && tex(dir + 'trees.webp'), cfg.trees && json(dir + 'trees.json'), cfg.trees && buf(dir + 'trees.bin'), cfg.grass && tex(dir + 'grass.webp')]);
     if (!env.has(id)) env.set(id, await envTex(renderer, dir + 'env.hdr'));
     if (group) { scene.remove(group); group.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) m.dispose(); if (o.isInstancedMesh) o.dispose(); }); for (const t of map.own) t.dispose(); }
@@ -148,14 +160,14 @@ export function buildWorld(renderer, scene = new THREE.Scene()) {
     // 땅
     const { GX, GZ, HX, ZN, ZF } = info, h = new Int16Array(hb), sx = s => HX * (.36 * s + .64 * s ** 3), tz = t => ZN - 4600 * t - (ZF + ZN - 4600) * Math.max(0, (t - .8) / .2) ** 2;
     const inv = (f, v, a, b, rise) => { for (let i = 0; i < 26; i++) { const m = (a + b) / 2; (f(m) < v) === rise ? a = m : b = m; } return (a + b) / 2; }, uvOf = (x, z) => [(inv(sx, x, -1, 1, true) + 1) / 2, inv(tz, z, 0, 1, false)];
-    const groundMat = shader({ lights: true, vertexShader: GROUND_V, fragmentShader: GROUND_F, uniforms: { map: { value: ground }, mask: { value: mask }, detail: { value: detail }, shade: vec(cfg.shade || [.36, .42, .56]), tint: vec(cfg.tint || [1, 1, 1]) } });
+    const groundMat = shader({ lights: true, defines: cfg.city ? { CITY: 1 } : {}, vertexShader: GROUND_V, fragmentShader: GROUND_F, uniforms: { map: { value: ground }, mask: { value: mask }, detail: { value: detail }, shade: vec(cfg.shade || [.36, .42, .56]), tint: vec(cfg.tint || [1, 1, 1]), sky: { value: skyT }, sun: { value: S }, gain, fogC, cut, range, time, wet: { value: cfg.wet || 0 }, ...(ave && { ave: { value: ave } }) } });
     const CH = 10, cz = GZ / CH; for (let q = 0; q < CH; q++) add(gridGeo(GX, cz, i => sx(i / GX * 2 - 1), j => tz((j + q * cz) / GZ), (i, j) => h[(j + q * cz) * (GX + 1) + i] / 16, (i, j) => [i / GX, (j + q * cz) / GZ]), groundMat, true);
     const heightAt = (x, z) => { const [u, t] = uvOf(x, z), fx = Math.min(GX - .001, u * GX), fz = Math.min(GZ - .001, t * GZ), i = fx | 0, j = fz | 0, a = fx - i, b = fz - j, k = j * (GX + 1) + i; return ((h[k] * (1 - a) + h[k + 1] * a) * (1 - b) + (h[k + GX + 1] * (1 - a) + h[k + GX + 2] * a) * b) / 16; };
     // 언덕과, 끊긴 자리의 바위 절벽
-    const hz = HILL.len + 14, hx = i => { const s = i / 32 * 2 - 1; return 78 * (.35 * s + .65 * s ** 3); }; add(gridGeo(32, 48, hx, j => hz * (1 - j / 48), (i, j, x, z) => Math.max(-.6, hillY(x, z)), (i, j, x, z) => uvOf(x, z)), groundMat, true);
+    if (!cfg.city) { const hz = HILL.len + 14, hx = i => { const s = i / 32 * 2 - 1; return 78 * (.35 * s + .65 * s ** 3); }; add(gridGeo(32, 48, hx, j => hz * (1 - j / 48), (i, j, x, z) => Math.max(-.6, hillY(x, z)), (i, j, x, z) => uvOf(x, z)), groundMat, true);
     const cliff = gridGeo(48, 14, i => hx(i / 1.5), () => 0, () => 0, () => [0, 0]), cp = cliff.attributes.position, cu = cliff.attributes.uv;
     for (let j = 0; j <= 14; j++) for (let i = 0; i <= 48; i++) { const k = j * 49 + i, x = cp.getX(k), y = -1 + (Math.max(-.6, hillY(x, 0)) + 1) * (1 - j / 14), o = j ? (vnoise(x / 5, y / 6) * 2.4 + vnoise(x / 1.9, y / 2.3) * .8 + 2.6 * (j / 14)) * Math.min(1, j / 2) : 0; cp.setXYZ(k, x, y, -Math.max(-1.2, o)); cu.setXY(k, x / 13, y / 13); }
-    cliff.computeVertexNormals(); add(cliff, new THREE.MeshStandardMaterial({ map: rockD, normalMap: rockN, roughness: .95, side: THREE.DoubleSide, color: new THREE.Color(...(cfg.cliff || [1, 1, 1])), envMapIntensity: 1.5 }), true);
+    cliff.computeVertexNormals(); add(cliff, new THREE.MeshStandardMaterial({ map: rockD, normalMap: rockN, roughness: .95, side: THREE.DoubleSide, color: new THREE.Color(...(cfg.cliff || [1, 1, 1])), envMapIntensity: 1.5 }), true); }
 
     // 길: 평지 → 언덕 → 끝. 두께가 있어서 끊긴 단면이 보인다
     const zs = []; for (let z = 760; z > HILL.len; z -= 20) zs.push(z); for (let i = 0; i <= 44; i++) zs.push(i < 44 ? HILL.len * (1 - i / 44) : -2.4);
@@ -166,14 +178,15 @@ export function buildWorld(renderer, scene = new THREE.Scene()) {
     if (cfg.curb !== false) for (const a of [[-5.9, -5.5, .06, .06], [5.5, 5.9, .06, .06], [-6, -5.9, -.9, .06], [5.9, 6, .06, -.9]]) add(strip(...a), con, true);
     const slab = add(new THREE.BoxGeometry(11.8, .9, 5), con, true); slab.rotation.x = HILL.angle; slab.position.set(0, ry(0) - .45, 0);
     if (cfg.rail !== false) { // 난간: 물결 모양 철판, 기둥, 반사판
-      const steel = new THREE.MeshStandardMaterial({ color: cfg.railColor ?? 0xc9ced3, metalness: .85, roughness: .34, side: THREE.DoubleSide }), prof = [[0, .48], [.05, .52], [.05, .58], [0, .63], [0, .68], [.05, .73], [.05, .79], [0, .83]], L = prof.length;
+      const steel = new THREE.MeshStandardMaterial({ color: cfg.railColor ?? 0xc9ced3, metalness: cfg.railMetal ?? .85, roughness: cfg.railMetal === 0 ? .85 : .34, side: THREE.DoubleSide }), prof = [[0, .48], [.05, .52], [.05, .58], [0, .63], [0, .68], [.05, .73], [.05, .79], [0, .83]], L = prof.length;
       for (const s of [-1, 1]) { const g = gridGeo(L - 1, n, () => 0, j => zs[j], () => 0, (i, j) => [i, j]), p = g.attributes.position; for (let j = 0; j <= n; j++) prof.forEach(([a, b], i) => p.setXYZ(j * L + i, s * (6.12 - a), ry(zs[j]) + b, zs[j])); g.computeVertexNormals(); add(g, steel, true); }
       const at = []; for (let z = 756; z > 0; z -= 4) at.push(z); const o = new THREE.Object3D(), many = (g, m) => { const q = new THREE.InstancedMesh(g, m, at.length * 2); q.frustumCulled = false; group.add(q); return q; };
       const posts = many(new THREE.BoxGeometry(.1, .95, .14), steel), dots = many(new THREE.BoxGeometry(.02, .09, .09), new THREE.MeshStandardMaterial({ color: 0xff8a1e, emissive: 0xff6a00, emissiveIntensity: .7 }));
       at.forEach((z, i) => [-1, 1].forEach((s, k) => { o.position.set(s * 6.2, ry(z) + .38, z); o.updateMatrix(); posts.setMatrixAt(i * 2 + k, o.matrix); o.position.set(s * 6.06, ry(z + 2) + .655, z + 2); o.updateMatrix(); dots.setMatrixAt(i * 2 + k, o.matrix); }));
     }
+    const town = city && buildCity({ bin: city, add, group, shader, vec, canvasTex, sky, con, ry, hillLen: HILL.len, uniforms: { sky: { value: skyT }, sun: { value: S }, gain, fogC, cut, range } });
     // 물
-    if (info.water > -50) add(new THREE.PlaneGeometry(HX * 2, ZN + ZF).rotateX(-Math.PI / 2).translate(0, info.water, (ZN - ZF) / 2), shader({ transparent: true, vertexShader: WATER_V, fragmentShader: WATER_F, uniforms: { sky: { value: skyT }, nrm: { value: water }, time, sun: { value: S }, deep: vec(cfg.water || [.012, .075, .085]), fogC, gain, cut, range, big: { value: cfg.sea ? 1 : 0 } } })).renderOrder = 1;
+    const zw = cfg.sea ? 40 : ZN; if (info.water > -50) add(new THREE.PlaneGeometry(HX * 2, zw + ZF).rotateX(-Math.PI / 2).translate(0, info.water, (zw - ZF) / 2), shader({ transparent: true, vertexShader: WATER_V, fragmentShader: WATER_F, uniforms: { sky: { value: skyT }, nrm: { value: water }, time, sun: { value: S }, deep: vec(cfg.water || [.012, .075, .085]), fogC, gain, cut, range, big: { value: cfg.sea ? 1 : 0 }, clear: { value: cfg.clear ?? .84 } } })).renderOrder = 1;
 
     // 나무: 늘 카메라를 보는 그림. 낮게 보면 옆모습, 높이 날면 위에서 본 모습
     if (treesB) {
@@ -190,12 +203,12 @@ export function buildWorld(renderer, scene = new THREE.Scene()) {
     if (grass) {
       const cnt = 9000, A = new Float32Array(cnt * 4); for (let i = 0; i < cnt; i++) A.set([rnd(-46, 46), rnd(-46, 46), Math.random(), rnd(.75, 1.5)], i * 4); grassU = { value: new THREE.Vector3() };
       const geo = card({ a: [A, 4] }, cnt); geo.setAttribute('position', geo.attributes.position.clone().applyMatrix4(new THREE.Matrix4().makeTranslation(0, .5, 0)));
-      add(geo, shader({ alphaToCoverage: true, side: THREE.DoubleSide, defines: { HL: HILL.len.toFixed(4), HA: HILL.arc.toFixed(4), HX: HX.toFixed(1), ZN: ZN.toFixed(1) }, vertexShader: GRASS_V, fragmentShader: GRASS_F, uniforms: { map: { value: grass }, time, ground: { value: ground }, c: grassU, tint: vec(cfg.grassTint || [1, 1, 1]) } })).frustumCulled = false;
+      add(geo, shader({ alphaToCoverage: true, side: THREE.DoubleSide, defines: { HL: HILL.len.toFixed(4), HA: HILL.arc.toFixed(4), HX: HX.toFixed(1), ZN: ZN.toFixed(1), FAR: cfg.sea ? '-999.' : cfg.surface === 'mud' ? '-34.' : '99.' }, vertexShader: GRASS_V, fragmentShader: GRASS_F, uniforms: { map: { value: grass }, time, ground: { value: ground }, c: grassU, tint: vec(cfg.grassTint || [1, 1, 1]) } })).frustumCulled = false;
     }
     // 구름: 높은 곳에 띄엄띄엄. 먼 것부터 그린다
     const cl = []; for (let i = 0; i < cfg.clouds; i++) { const far = Math.random() < .45; cl.push([(Math.random() < .5 ? -1 : 1) * (far ? rnd(330, 1500) : rnd(50, 330)), far ? rnd(260, 620) : rnd(90, 330), 300 - i / cfg.clouds * 5600, far ? rnd(190, 420) : rnd(70, 170), Math.floor(Math.random() * 5)]); } cl.sort((a, b) => a[2] - b[2]);
     const cloudMat = cloudMaterial(clouds); group.add(cloudMesh(cl, cloudMat));
-    return map = { id, cfg, info, sky, S, heightAt, grassU, cloudMat, group, own: [skyT, ground, mask, clouds, treesT, grass].filter(Boolean), water: info.water };
+    return map = { id, cfg, info, sky, S, heightAt, grassU, cloudMat, group, own: [skyT, ground, mask, clouds, treesT, grass, ave, town?.t].filter(Boolean), water: info.water };
   }
 
   const e = new THREE.Vector3(), q = 32 / 1024;

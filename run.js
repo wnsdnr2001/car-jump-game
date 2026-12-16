@@ -9,7 +9,7 @@ import { sfx, engineSpeed, engineOff, wind, windOff } from './sound.js';
 
 export const initPhysics = () => RAPIER.init();
 const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)], clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = THREE.MathUtils.lerp, V = (x, y, z) => new THREE.Vector3(x, y, z);
-const TIN = [0xe03131, 0x1971c2, 0xced4da].map(c => new THREE.Color(c)), HAY = [0xd9b45f, 0xb98f45, 0xf0d489].map(c => new THREE.Color(c)), BITS = { wood: WOOD, tin: TIN, white: FEATHER, hay: HAY };
+const TIN = [0xe03131, 0x1971c2, 0xced4da].map(c => new THREE.Color(c)), HAY = [0xd9b45f, 0xb98f45, 0xf0d489].map(c => new THREE.Color(c)), BITS = { wood: WOOD, tin: TIN, white: FEATHER, hay: HAY, duck: [0xffcc14, 0xffb90a, 0xff7a12].map(c => new THREE.Color(c)), party: PAPER, cone: [0xff5a12, 0xffffff].map(c => new THREE.Color(c)), rubber: [0x1c1e22, 0x2e3238].map(c => new THREE.Color(c)) };
 const DRUM = [0xff5a4d, 0x4da3ff, 0x5fd068, 0xffc233], BALLOON = [0xff2d46, 0xffb300, 0x22c55e, 0x2f8dff, 0xa64dff, 0xff5fa8], SKY_X = [-7, 0, 7], MEDAL = ['#ffd43b', '#dfe6ee', '#e8975a'];
 const ROW = 15, WIDE = 10; // 땅의 더미 사이 거리, 하늘에서 좌우로 갈 수 있는 폭(m)
 const q1 = new THREE.Quaternion(), e1 = new THREE.Euler(), v1 = V(), v2 = V();
@@ -17,7 +17,7 @@ const q1 = new THREE.Quaternion(), e1 = new THREE.Euler(), v1 = V(), v2 = V();
 export class Run {
   constructor(world, fx, camera, hud, things) {
     Object.assign(this, { world, fx, camera, hud, things, scene: world.scene, active: false, sky: [], rows: new Map(), loose: [], wheels: [], targetX: 0, parked: [], speedFx: 0 });
-    this.phys = new RAPIER.World({ x: 0, y: -16, z: 0 }); this.phys.createCollider(RAPIER.ColliderDesc.cuboid(300, 2, 6000).setTranslation(0, -2, -5000).setFriction(.5).setRestitution(.2));
+    this.phys = new RAPIER.World({ x: 0, y: -16, z: 0 }); this.floor = this.phys.createCollider(RAPIER.ColliderDesc.cuboid(300, 2, 6000).setTranslation(0, -2, -5000).setFriction(.5).setRestitution(.2));
     const s = this.scene, flat = (w, h, map, o) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, ...o })); s.add(m); return m; };
     // 초록 화살표 발판
     const pad = canvasTex(256, 512, x => { const g = x.createLinearGradient(0, 0, 0, 512); g.addColorStop(0, 'rgba(47,255,110,.8)'); g.addColorStop(1, 'rgba(20,160,70,.2)'); x.fillStyle = g; x.fillRect(0, 0, 256, 512); x.strokeStyle = '#f2fff2'; x.lineWidth = 40; for (let i = 0; i < 3; i++) { x.beginPath(); x.moveTo(40, 190 + i * 140); x.lineTo(128, 100 + i * 140); x.lineTo(216, 190 + i * 140); x.stroke(); } x.strokeStyle = '#a8ffb5'; x.lineWidth = 14; x.strokeRect(7, 7, 242, 498); });
@@ -50,6 +50,7 @@ export class Run {
   start({ save, info, car, parked, tops }) {
     this.clear(); const top = topSpeed(info.cls, save.engine), z0 = this.z0 = HILL.len + 2.5 * top + 15;
     Object.assign(this, { save, info, car, parked, parkFree: [...parked], tops: tops.map((d, i) => ({ d, i })), cfg: this.world.map.cfg, active: true, go: false, phase: 'ready', t: 0, x: 0, y: 0, z: z0, v: 0, vx: 0, roll: 0, yaw: 0, pitch: 0, targetX: 0, boost: 0, padHits: 0, armed: false, first: false, readyT: 0, burn: 0, slow: 0, slowRate: 1, shake: 0, far: 0, hits: 0, coins: 0, pile: 0, crashT: 0, still: 0, endT: 0, whistled: false, side: 0, kinds: [], snd: {} });
+    this.wet = this.cfg.surface === 'water'; this.floor.setTranslation({ x: 0, y: this.wet ? -2.5 : -2, z: -5000 }); // 바다에서는 반쯤 잠겨 떠 있다
     car.root.position.set(0, .06, z0); car.root.rotation.set(0, 0, 0, 'YXZ'); this.scene.add(car.root); car.under.visible = true;
     const pz = [HILL.len + top * 1.5 + 8, HILL.len + top * .5 + 4, HILL.len * .72, HILL.len * .34]; this.pads.forEach((p, i) => { const z = pz[i], x = pick([-3, 0, 3]); p.position.set(x, roadY(z) + .1, z); p.rotation.x = roadPitch(z); p.visible = true; p.used = false; });
     this.records.forEach((f, i) => { const r = this.tops[i]; f.visible = !!r; if (r) f.position.set([-16, 14, -20][i], 0, -r.d); }); this.numbers.visible = true;
@@ -114,18 +115,18 @@ export class Run {
     for (let k = a; k <= b; k++) if (!this.rows.has(k)) { const list = this.cfg.piles || ['boxes', 'drums', 'pins', 'bales', 'car', 'tower', 'crates', 'bales', 'boxes', 'car', 'drums'], h = Math.abs(Math.sin(k * 12.9898 + 4.1) * 43758.5453) % 1; this.addRow(k, list[(k * 7 + Math.floor(h * 3)) % list.length], (h - .5) * 17, -(62 + k * ROW)); }
   }
   addRow(key, kind, x, z) {
-    const row = [], born = this.world.time.value; this.rows.set(key, row);
+    const row = [], born = this.world.time.value; this.rows.set(key, row); if (this.wet && !['ducks', 'balls'].includes(kind)) { const i = this.things.raft.take(); if (i !== undefined) row.push({ pool: this.things.raft, i, x, y: -.16, z, q: new THREE.Quaternion(), born, still: true }); }
     if (kind === 'car') { const c = this.parkFree.pop(); if (!c) return; const h = c.size.y / 2, yaw = rnd(0, 6.28); c.root.position.set(x, 0, z); c.root.rotation.set(0, yaw, 0); c.under.visible = true; this.scene.add(c.root); row.push({ car: c, x, y: h, z, half: c.size.clone().multiplyScalar(.5), q: new THREE.Quaternion().setFromEuler(e1.set(0, yaw, 0)), born }); return; }
     for (const [k, dx, dy, dz, yaw] of PILES[kind]()) {
-      const pool = this.things[k], i = pool.take(k === 'drum' ? pick(DRUM) : undefined); if (i === undefined) continue; const f = SOLID[k], h = f.half ? f.half[1] : f.lie ? f.lie[0] : f.round[1];
+      const pool = this.things[k], i = pool.take(k === 'drum' ? pick(DRUM) : undefined); if (i === undefined) continue; const f = SOLID[k], h = f.ball || (f.half ? f.half[1] : f.lie ? f.lie[0] : f.round[1]);
       const p = { k, f, pool, i, x: x + dx, y: dy + h, z: z + dz, q: new THREE.Quaternion().setFromEuler(e1.set(0, yaw, 0)), born }; pool.set(i, p.x, p.y, p.z, p.q, .01); row.push(p);
     }
   }
   dropRow(key) { for (const p of this.rows.get(key)) { if (p.body) this.phys.removeRigidBody(p.body); if (p.car) { this.scene.remove(p.car.root); this.parkFree.push(p.car); } else p.pool.put(p.i); } this.rows.delete(key); }
   wake(p) { // 물리 켜기
     const b = p.body = this.phys.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, p.y + .01, p.z).setRotation(p.q).setAngularDamping(.5).setLinearDamping(.15)), f = p.f;
-    const c = p.car ? RAPIER.ColliderDesc.cuboid(p.half.x * .92, p.half.y * .86, p.half.z * .95).setDensity(.3) : f.half ? RAPIER.ColliderDesc.cuboid(...f.half).setDensity(.1) : f.lie ? RAPIER.ColliderDesc.cylinder(f.lie[1], f.lie[0]).setRotation(q1.setFromEuler(e1.set(0, 0, Math.PI / 2))).setDensity(.1) : RAPIER.ColliderDesc.cylinder(f.round[1], f.round[0]).setDensity(.12);
-    this.phys.createCollider(c.setFriction(.55).setRestitution(.25), b); b.sleep();
+    const c = p.car ? RAPIER.ColliderDesc.cuboid(p.half.x * .92, p.half.y * .86, p.half.z * .95).setDensity(.3) : f.ball ? RAPIER.ColliderDesc.ball(f.ball).setDensity(.03) : f.half ? RAPIER.ColliderDesc.cuboid(...f.half).setDensity(.1) : f.lie ? RAPIER.ColliderDesc.cylinder(f.lie[1], f.lie[0]).setRotation(q1.setFromEuler(e1.set(0, 0, Math.PI / 2))).setDensity(.1) : RAPIER.ColliderDesc.cylinder(f.round[1], f.round[0]).setDensity(.12);
+    this.phys.createCollider(c.setFriction(.55).setRestitution(f?.ball ? .8 : .25), b); b.sleep();
   }
   objects(dt) {
     const now = this.world.time.value, grow = b => clamp((now - b) * 4, .01, 1), { x, y, z } = this;
@@ -141,10 +142,10 @@ export class Run {
     const shade = live || this.y < 45 && this.phase === 'fly'; if (shade !== this.shade) { this.shade = shade; for (const p of Object.values(this.things)) if (p.mesh.receiveShadow) p.mesh.castShadow = shade; } // 멀리 있는 더미의 그림자는 그리지 않는다
     const near = this.phase === 'fly' && this.s.vy < 0 && this.s.y < 30 + this.s.vd * .4;
     for (const row of this.rows.values()) for (const p of row) {
-      if (!p.body && (live ? Math.abs(p.z - z) < 60 : near && p.z > -this.landAt - 70 && p.z < -this.landAt + 30)) this.wake(p);
+      if (!p.body && !p.still && (live ? Math.abs(p.z - z) < 60 : near && p.z > -this.landAt - 70 && p.z < -this.landAt + 30)) this.wake(p);
       if (p.body) {
         const t = p.body.translation(), r = p.body.rotation(); if (p.body.isSleeping() && p.hit) continue; q1.set(r.x, r.y, r.z, r.w);
-        if (!p.hit && (Math.hypot(t.x - p.x, t.z - p.z) > .4 || t.y < p.y - .4)) { p.hit = true; this.pile++; const f = p.f || { bits: 'tin', snd: 'boom' }; this.fx.debris(t.x, t.y, t.z, this.v * .5, p.car ? 14 : 4, BITS[f.bits], p.car ? 1 : 1.3); this.sound(f.snd, p.car ? .2 : .08); if (p.car) { this.fx.crash(t.x, 1, t.z, this.v * .4, .8); this.shake = Math.max(this.shake, .6); p.car.under.visible = false; } }
+        if (!p.hit && (Math.hypot(t.x - p.x, t.z - p.z) > .4 || t.y < p.y - (this.wet ? .9 : .4))) { p.hit = true; this.pile++; const f = p.f || { bits: 'tin', snd: 'boom' }; this.fx.debris(t.x, t.y, t.z, this.v * .5, p.car ? 14 : 4, BITS[f.bits], p.car ? 1 : 1.3); this.sound(f.snd, p.car ? .2 : .08); if (p.car) { this.fx.crash(t.x, 1, t.z, this.v * .4, .8); this.shake = Math.max(this.shake, .6); p.car.under.visible = false; } }
         if (p.car) { v1.set(0, -p.half.y, 0).applyQuaternion(q1); p.car.root.quaternion.copy(q1); p.car.root.position.set(t.x + v1.x, t.y + v1.y, t.z + v1.z); } else p.pool.set(p.i, t.x, t.y, t.z, q1);
       } else if (now - p.born < .4 || p.young) { p.young = now - p.born < .4; const g = p.young ? grow(p.born) : 1; if (p.car) p.car.root.scale.setScalar(g); else p.pool.set(p.i, p.x, p.y * g, p.z, p.q, g); }
     }
@@ -183,8 +184,8 @@ export class Run {
     if (!sky) this.land();
   }
   land() { // 쾅!!!
-    const { s, car, fx } = this, power = clamp(.7 + this.save.bumper * .1 + this.v / 110, .8, 1.8) * (this.info.cls === 'n' ? 1.2 : 1), h = car.size.clone().multiplyScalar(.5), wet = this.cfg.surface === 'water'; this.phase = 'crash'; this.far = s.d; this.drop.visible = false; this.half = h;
-    windOff(); (wet ? sfx.splash : sfx.big)(); if (wet) sfx.boom(); navigator.vibrate?.([140, 60, 220]); this.slow = 1.25; this.slowRate = .22; this.shake = 1.15; this.hud.bang([innerWidth / 2, innerHeight * .36], '', wet ? 'splash' : 'big'); wet ? fx.splash(this.x, 0, this.z, s.vd, power) : fx.land(this.x, this.z, s.vd, power);
+    const { s, car, fx } = this, power = clamp(.7 + this.save.bumper * .1 + this.v / 110, .8, 1.8) * (this.info.cls === 'n' ? 1.2 : 1), h = car.size.clone().multiplyScalar(.5), { wet } = this; this.phase = 'crash'; this.far = s.d; this.drop.visible = false; this.half = h;
+    windOff(); (wet ? sfx.splash : sfx.big)(); if (wet) sfx.boom(); navigator.vibrate?.([140, 60, 220]); this.slow = 1.25; this.slowRate = .22; this.shake = 1.15; this.hud.bang([innerWidth / 2, innerHeight * .36], '', wet ? 'splash' : this.cfg.surface === 'mud' ? 'mud' : 'big'); if (this.cfg.surface === 'mud') { sfx.splash(); this.hud.mud(); } wet ? fx.splash(this.x, 0, this.z, s.vd, power) : fx.land(this.x, this.z, s.vd, power);
     q1.setFromEuler(e1.set(this.pitch, this.yaw, this.roll, 'YXZ')); const b = this.body = this.phys.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(this.x, h.y + .25, this.z).setRotation(q1).setLinearDamping(1.02).setAngularDamping(.55).setCcdEnabled(true)); this.phys.createCollider(RAPIER.ColliderDesc.cuboid(h.x * .94, h.y * .84, h.z * .94).setDensity(1).setFriction(.32).setRestitution(.32), b);
     b.setLinvel({ x: this.vx * .6, y: clamp(-s.vy * .34, 5, 13), z: -s.vd }, true); b.setAngvel({ x: -rnd(3.5, 6.5), y: rnd(-1.6, 1.6), z: rnd(-2.4, 2.4) }, true);
     this.scene.updateMatrixWorld(); for (const w of car.wheels) { // 바퀴가 튕겨 나간다
@@ -192,10 +193,10 @@ export class Run {
       const wb = this.phys.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x + side * .5, Math.max(r, p.y) + .3, p.z).setRotation(q1.setFromEuler(e1.set(0, 0, 0))).setLinearDamping(.25).setAngularDamping(.2).setCcdEnabled(true)); this.phys.createCollider(RAPIER.ColliderDesc.cylinder(.13, r).setRotation({ x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 }).setDensity(.3).setFriction(.7).setRestitution(.62), wb);
       wb.setLinvel({ x: side * rnd(3, 10), y: rnd(7, 15), z: -s.vd * rnd(.55, 1) }, true); wb.setAngvel({ x: -rnd(8, 22), y: rnd(-3, 3), z: rnd(-3, 3) }, true); this.wheels.push({ mesh: w, body: wb, turn });
     }
-    for (const row of this.rows.values()) for (const p of row) { const dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz); if (d > 16) continue; if (!p.body) this.wake(p); const w = power * Math.exp(-d / 9); p.body.setLinvel({ x: dx / (d + 1) * w * 10 + rnd(-1, 1), y: w * rnd(5, 12), z: -w * rnd(6, 20) }, true); p.body.setAngvel({ x: -w * rnd(1, 7), y: rnd(-4, 4) * w, z: rnd(-5, 5) * w }, true); }
+    for (const row of this.rows.values()) for (const p of row) { const dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz); if (d > 16 || p.still) continue; if (!p.body) this.wake(p); const w = power * Math.exp(-d / 9); p.body.setLinvel({ x: dx / (d + 1) * w * 10 + rnd(-1, 1), y: w * rnd(5, 12), z: -w * rnd(6, 20) }, true); p.body.setAngvel({ x: -w * rnd(1, 7), y: rnd(-4, 4) * w, z: rnd(-5, 5) * w }, true); }
   }
   crash(dt) {
-    const { body: b, car, fx } = this, t = b.translation(), r = b.rotation(), v = b.linvel(), wet = this.cfg.surface === 'water'; this.crashT += dt; q1.set(r.x, r.y, r.z, r.w); car.root.quaternion.copy(q1); v1.set(0, -this.half.y, 0).applyQuaternion(q1); car.root.position.set(t.x + v1.x, t.y + v1.y, t.z + v1.z); this.x = t.x; this.y = Math.max(0, t.y - this.half.y); this.z = t.z; this.v = Math.hypot(v.x, v.z); this.far = Math.max(this.far, -t.z); this.rowsAt(this.far);
+    const { body: b, car, fx } = this, t = b.translation(), r = b.rotation(), v = b.linvel(), { wet } = this; this.crashT += dt; q1.set(r.x, r.y, r.z, r.w); car.root.quaternion.copy(q1); v1.set(0, -this.half.y, 0).applyQuaternion(q1); car.root.position.set(t.x + v1.x, t.y + v1.y, t.z + v1.z); this.x = t.x; this.y = Math.max(0, t.y - this.half.y); this.z = t.z; this.v = Math.hypot(v.x, v.z); this.far = Math.max(this.far, -t.z); this.rowsAt(this.far);
     b.setLinvel({ x: v.x + clamp(this.targetX * 11 - t.x, -6, 6) * dt * 2.2, y: v.y, z: Math.min(v.z, 0) }, true); if (Math.abs(t.x) > 24) b.setLinvel({ x: -Math.sign(t.x) * 3, y: v.y, z: v.z }, true); // 뒤로는 밀리지 않는다
     if (v.y - (this.vyOld ?? 0) > 3.5 && this.crashT > .15) { if (wet) { sfx.splash(); fx.splash(t.x, 0, t.z, this.v, .55); } else { this.sound('boom', .25); fx.land(t.x, t.z, this.v, .45); } this.shake = Math.max(this.shake, .55); navigator.vibrate?.(50); } this.vyOld = v.y;
     if (t.y < this.half.y + .7 && this.v > 4) { fx.dust(t.x + rnd(-1, 1), 0, t.z + 1, this.v * .6, 2.2); if (!wet) for (let i = 0; i < 2; i++) fx.spark.add(t.x + rnd(-.8, .8), .2, t.z + 1, rnd(-3, 3), rnd(1, 5), -this.v * .5, .22, .4, TIN[2].clone().setRGB(3, 1.8, .5), 1, 0, 12); }
@@ -206,7 +207,7 @@ export class Run {
   rest(dt) {
     const was = this.endT; this.endT += dt; this.crashPose(); this.mine.scale.setScalar(1 + Math.exp(-this.endT * 7) * Math.sin(this.endT * 30) * .3); this.mine.position.y = Math.max(0, 1 - this.endT * 6) * 8; if (was < 1.5 && this.endT >= 1.5) this.hud.done();
   }
-  crashPose() { const t = this.body.translation(), r = this.body.rotation(); q1.set(r.x, r.y, r.z, r.w); this.car.root.quaternion.copy(q1); v1.set(0, -this.half.y, 0).applyQuaternion(q1); this.car.root.position.set(t.x + v1.x, t.y + v1.y, t.z + v1.z); }
+  crashPose() { const t = this.body.translation(), r = this.body.rotation(); q1.set(r.x, r.y, r.z, r.w); this.car.root.quaternion.copy(q1); v1.set(0, -this.half.y, 0).applyQuaternion(q1); this.car.root.position.set(t.x + v1.x, t.y + v1.y + (this.wet ? Math.sin(this.endT * 2.4) * .1 : 0), t.z + v1.z); }
 
   // ── 카메라: 차에서 떨어진 자리(off)와 보는 곳(aim)을 부드럽게 바꾼다 ──
   cam(dt, snap) {

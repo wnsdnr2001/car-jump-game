@@ -80,7 +80,8 @@ export class Fx {
     this.bits = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ metalness: .2, roughness: .6 }), N); this.bits.frustumCulled = false; this.bits.castShadow = true; scene.add(this.bits);
     this.list = Array.from({ length: N }, () => ({ life: 0, g: 16, d: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), w: new THREE.Vector3(), s: new THREE.Vector3() })); this.k = 0; this.o = new THREE.Object3D();
     for (let i = 0; i < N; i++) this.bits.setColorAt(i, WHITE[0]);
-    const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), g = x.createRadialGradient(128, 128, 60, 128, 128, 127); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.75, 'rgba(255,255,255,.9)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 256);
+    const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d'); x.lineCap = 'round'; x.filter = 'blur(2px)'; // 퍼지는 물결: 끊긴 가는 고리 여러 겹
+    for (const [r, w, al] of [[120, 5, .35], [168, 8, .5], [206, 14, .75], [232, 7, .5]]) for (let i = 0; i < 70; i++) { const a = rnd(0, 6.283); x.strokeStyle = `rgba(255,255,255,${al * rnd(.15, .8)})`; x.lineWidth = w * rnd(.3, 1); x.beginPath(); x.arc(256, 256, r + rnd(-w, w), a, a + rnd(.08, .5)); x.stroke(); }
     this.wave = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, fog: false })); this.wave.renderOrder = 3; this.wave.visible = false; this.waveT = 1; scene.add(this.wave);
   }
   resize(h, fov) { const s = h / (2 * Math.tan(fov * Math.PI / 360)); this.smoke.mat.uniforms.scale.value = this.spark.mat.uniforms.scale.value = s; }
@@ -97,12 +98,12 @@ export class Fx {
   land(x, z, speed, power = 1, color = this.dustColor) { // 땅에 쾅: 사방으로 퍼지는 흙먼지
     for (let i = 0; i < 44 * power; i++) { const a = i / 44 * 6.283 * 3, r = rnd(7, 24) * power; this.smoke.add(x + Math.cos(a) * 1.5, rnd(.3, 1.2), z + Math.sin(a) * 1.5, Math.cos(a) * r, rnd(1, 9), Math.sin(a) * r - speed * .3, rnd(2.2, 4.4), rnd(1, 2.3), color, .62, rnd(4, 8), 0, 2.4); }
     for (let i = 0; i < 30 * power; i++) this.bit(x + rnd(-1, 1), .3, z, rnd(-12, 12), rnd(6, 19), -speed * rnd(.1, .9), rnd(.1, .4), rnd(.08, .25), rnd(.1, .4), color, rnd(1.2, 2.4), 20);
-    this.wave.position.set(x, .25, z); this.wave.material.color.copy(color).multiplyScalar(1.6); this.waveT = 0; this.crash(x, .8, z, speed * .7, 1.3 * power);
+    this.wave.position.set(x, .25, z); this.wave.material.color.copy(color).multiplyScalar(.8); this.waveT = 0; this.crash(x, .8, z, speed * .7, 1.3 * power);
   }
   splash(x, y, z, speed, power = 1) { // 물보라
-    for (let i = 0; i < 60 * power; i++) { const a = rnd(0, 6.283), r = rnd(2, 11) * power; this.smoke.add(x + Math.cos(a), y + .3, z + Math.sin(a), Math.cos(a) * r, rnd(6, 24) * power, Math.sin(a) * r - speed * .35, rnd(.8, 2.4), rnd(.8, 1.8), WHITE[0], .75, 2.4, 16, .6); }
-    for (let i = 0; i < 70 * power; i++) this.spark.add(x + rnd(-1.5, 1.5), y + .4, z, rnd(-12, 12), rnd(5, 26) * power, -speed * rnd(.1, .7), rnd(.12, .34), rnd(.7, 1.6), WHITE[0], .55, 0, 20);
-    this.wave.position.set(x, y + .12, z); this.wave.material.color.setScalar(1.3); this.waveT = 0;
+    for (let i = 0; i < 42 * power; i++) { const a = rnd(0, 6.283), r = rnd(3, 13) * power; this.smoke.add(x + Math.cos(a), y + .3, z + Math.sin(a), Math.cos(a) * r, rnd(6, 24) * power, Math.sin(a) * r - speed * .35, rnd(.6, 1.9), rnd(.5, 1.2), WHITE[0], .7, 2, 18, .5); }
+    for (let i = 0; i < 110 * power; i++) this.spark.add(x + rnd(-1.5, 1.5), y + .4, z, rnd(-12, 12), rnd(5, 26) * power, -speed * rnd(.1, .7), rnd(.12, .34), rnd(.7, 1.6), WHITE[0], .55, 0, 20);
+    this.wave.position.set(x, y + .12, z); this.wave.material.color.setScalar(.8); this.waveT = 0;
   }
   scatter(x, y, z, speed, n, colors, size, g = 3, d = 2.4) { for (let i = 0; i < n; i++) this.bit(x + rnd(-1.6, 1.6), y + rnd(-1, 1), z + rnd(-1.6, 1.6), rnd(-11, 11), rnd(-3, 11), -speed * rnd(.5, 1.05) + rnd(-8, 8), rnd(.5, 1) * size, .02, rnd(.2, .5) * size, pick(colors), rnd(1.4, 2.6), g, d); } // 깃털·색종이: 천천히 흩날린다
   puff(x, y, z, speed, n = 22, size = 1) { for (let i = 0; i < n; i++) this.smoke.add(x + rnd(-3, 3), y + rnd(-1, 1), z + rnd(-2, 2), rnd(-9, 9), rnd(-6, 3), -speed * .5 + rnd(-8, 8), rnd(2, 4.5) * size, rnd(.6, 1.2), WHITE[0], .75, 6, 0, 2); }
@@ -121,6 +122,6 @@ export class Fx {
       this.o.position.copy(b.p); this.o.rotation.copy(b.r); this.o.scale.copy(b.s).multiplyScalar(b.life > 0 ? Math.min(1, b.life * 4) : 0); this.o.updateMatrix(); this.bits.setMatrixAt(i, this.o.matrix);
     });
     this.bits.instanceMatrix.needsUpdate = true;
-    if (this.waveT < 1) { this.waveT = Math.min(1, this.waveT + dt * 1.25); const q = 1 - (1 - this.waveT) ** 3; this.wave.visible = this.waveT < 1; this.wave.scale.setScalar(4 + q * 64); this.wave.material.opacity = (1 - this.waveT) ** 1.5 * .8; }
+    if (this.waveT < 1) { this.waveT = Math.min(1, this.waveT + dt * 1.25); const q = 1 - (1 - this.waveT) ** 3; this.wave.visible = this.waveT < 1; this.wave.scale.setScalar(4 + q * 64); this.wave.material.opacity = (1 - this.waveT) ** 1.3 * .7; }
   }
 }

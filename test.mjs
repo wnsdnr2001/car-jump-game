@@ -53,7 +53,9 @@ assert.deepEqual([bad.money, bad.owned, bad.selected, bad.engine, bad.wing, bad.
 // 5. 파일: 설치 목록과 맵 그림이 모두 있고, 다른 게임의 저장 칸·캐시를 건드리지 않는다
 const sw = readFileSync('sw.js', 'utf8'), main = readFileSync('main.js', 'utf8'), files = eval(sw.match(/const FILES = (\[[\s\S]*?\]);/)[1]);
 for (const f of files) assert.ok(f === './' || existsSync(f), f);
-for (const f of ['main.js', 'run.js', 'world.js', 'maps.js', 'post.js', 'rules.js', 'fx.js', 'cars.js', 'sound.js']) assert.ok(files.includes(f), f);
-for (const [id, m] of Object.entries(MAPS)) for (const f of ['map.json', 'sky.json', 'height.bin', 'sky.webp', 'env.hdr', 'ground.webp', 'mask.webp', 'clouds.webp', ...(m.trees ? ['trees.webp', 'trees.json', 'trees.bin'] : [])]) assert.ok(existsSync(`assets/${id}/${f}`), `${id}/${f}`);
+for (const f of ['main.js', 'run.js', 'world.js', 'maps.js', 'city.js', 'post.js', 'rules.js', 'fx.js', 'cars.js', 'sound.js']) assert.ok(files.includes(f), f);
+for (const [id, m] of Object.entries(MAPS)) for (const f of ['map.json', 'sky.json', 'height.bin', 'sky.webp', 'env.hdr', 'ground.webp', 'mask.webp', 'clouds.webp', ...(m.trees ? ['trees.webp', 'trees.json', 'trees.bin'] : []), ...(m.grass ? ['grass.webp'] : []), ...(m.city ? ['city.bin', 'avenue.webp'] : [])]) assert.ok(existsSync(`assets/${id}/${f}`), `${id}/${f}`);
+for (const [id, m] of Object.entries(MAPS)) for (const f of [`${m.road}_d`, `${m.road}_n`, `${m.road}_r`]) assert.ok(existsSync(`assets/common/${f}.webp`), `${id}/${f}`);
+for (const [id, m] of Object.entries(MAPS)) for (const k of m.piles || []) assert.ok(k === 'car' || new RegExp(`\\b${k}: \\(`).test(readFileSync('things.js', 'utf8')), `${id}: ${k}`); // car 는 세워 둔 자동차
 assert.ok(sw.includes("const CACHE = 'car-jump-game'") && main.includes("'car-jump-game:save'") && !/car-(run|race|board)-game/.test(main + sw.replace(/\/\/.*/g, '')));
 console.log('통과');
